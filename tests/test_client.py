@@ -150,6 +150,42 @@ async def _steps(st):
         assert await probe_klv("127.0.0.1", 15730) == 0x05
 
 
+def _ev(kind, frames, rate, cues=()):
+    tag = "Composition" if kind == "c" else "Pattern"
+    dur = "IntrinsicDuration" if kind == "c" else "Duration"
+    cue_xml = "".join(
+        f'<AutomationCue><Action>{a}</Action><Offset Kind="{k}">{n}</Offset></AutomationCue>'
+        for a, k, n in cues
+    )
+    return (f"<Event><Id>urn:uuid:{len(cue_xml):08d}</Id><ElementList><MainElement><{tag}>"
+            f"<AnnotationText>{kind}{frames}</AnnotationText><{dur}>{frames}</{dur}>"
+            f"<EditRate>{rate} 1</EditRate></{tag}></MainElement>{cue_xml}</ElementList></Event>")
+
+
+def test_credits():
+    spl = "<ShowPlaylist><PackList><Pack><EventList>" + "".join([
+        _ev("p", 960, 24, [("Licht Dia", "End", 216)]),           # pre-show: pattern, ignored
+        _ev("c", 2640, 24, [("Licht Dia", "End", 0)]),            # trailer < 15 min, ignored
+        _ev("c", 157300, 25, [("Licht Dia", "Start", 147775)]),  # NoGoodMen: 6:21 before end
+        _ev("c", 36000, 24, [("Licht Dia", "Start", 24)]),       # cue 24:59 before end, ignored
+        _ev("c", 43200, 24, [("Licht Dia", "End", 2400), ("Media", "End", 1200),
+                             ("Licht Dia", "End", 4800)]),       # double feature: latest Dia
+        _ev("p", 288, 24, [("Licht Einlass", "Start", 0)]),
+    ]) + "</EventList></Pack></PackList></ShowPlaylist>"
+    items = p.parse_spl_xml(spl)
+    assert items[0]["cue_times"] == [{"action": "Licht Dia", "at": 31.0}]
+    assert items[2]["cues"] == ["Licht Dia"] and items[2]["cue_times"][0]["at"] == 5911.0
+    credits = p.find_credits(items)
+    assert len(credits) == 2
+    feature = items[2]
+    assert credits[0]["position"] == feature["start"] + 5911.0
+    assert credits[0]["end"] - credits[0]["position"] == 381.0
+    last = items[4]
+    assert credits[1]["position"] == last["start"] + 1800 - 100.0
+    assert p.find_credits(p.parse_spl_xml(p.build_cpl_spl_xml(
+        "C043D024-08BB-45FB-A72B-83AABBB1828C", "x", 200000, (24, 1))[1])) == []
+
+
 def test_scenario():
     asyncio.run(_scenario())
 
@@ -157,5 +193,6 @@ def test_scenario():
 if __name__ == "__main__":
     test_frames_match_docs()
     test_cpl_spl_roundtrip()
+    test_credits()
     test_scenario()
     print("all tests passed")
