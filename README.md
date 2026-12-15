@@ -85,10 +85,16 @@ show_playlist: true        # Event-Liste rechts (Standard: an)
 show_frame_buttons: false  # Knöpfe „Frame zurück/vor“ (Standard: aus)
 show_seek_buttons: false   # Knöpfe „−N s / +N s“ (Standard: aus)
 seek_seconds: 10           # Sprungweite der Sekunden-Knöpfe
+show_credits: true         # „Abspann in mm:ss“ unter dem SPL-Balken (Standard: an)
 ```
 
 - Oben der aktuelle Clip (bzw. das aktuelle SPL-Element), darunter die ganze
   SPL: links Timecode / Länge, rechts Restzeit, Balken mit Prozent.
+- Unter dem SPL-Balken „Abspann in mm:ss“ (ab 1 Std. h:mm:ss), danach „Abspann läuft“
+  bis zum Ende des Hauptfilms. Hauptfilm = Composition länger als 15 Min.; Abspann = Cue
+  mit „Dia“ im Namen (z. B. „Licht Dia“) höchstens 15 Min. vor Clipende (bei mehreren der
+  späteste). Die Startpunkte stehen im Attribut `credits` des Mediaplayers
+  (`position`/`end` in Sekunden ab SPL-Anfang). Ohne passenden Cue bleibt die Zeile leer.
 - Rechts die Events der geladenen SPL mit Automation-Cues; das laufende ist markiert.
 - Knöpfe: zurück (zum Anfang des Clips; in den ersten 3 s: vorheriger Clip),
   optional −N s und Frame zurück, Play/Pause, optional Frame vor und +N s,

@@ -289,6 +289,7 @@ class DCPMediaPlayer(DCPEntity, MediaPlayerEntity):
                     }
                     for it in d.spl_items
                 ] if d.spl.spl_uuid else [],
+                "credits": p.find_credits(d.spl_items) if d.spl.spl_uuid else [],
             }
         attrs["edit_rate"] = self.coordinator.current_fps()
         attrs["transport_mode"] = self.coordinator.transport_mode

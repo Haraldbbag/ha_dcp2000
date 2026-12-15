@@ -8,8 +8,9 @@
  *   show_frame_buttons: false  # one frame back / forward
  *   show_seek_buttons: false   # jump back / forward by seek_seconds
  *   seek_seconds: 10
+ *   show_credits: true         # "Credits in mm:ss" under the playlist bar
  */
-const CARD_VERSION = "0.10.1";
+const CARD_VERSION = "0.11.0";
 
 const TEXT = {
   de: {
@@ -27,6 +28,7 @@ const TEXT = {
     ejectLoaded: "Geladenes auswerfen", events: "Events",
     frameBack: "Ein Frame zurück", frameFwd: "Ein Frame vor",
     seekBack: "{n} s zurück", seekFwd: "{n} s vor",
+    creditsIn: "Abspann in", creditsRunning: "Abspann läuft",
     cinema: "Cinema", mediaplayer: "Mediaplayer",
     modeHint: "Transportmodus – umschaltbar über die Auswahl-Entität bzw. per Skript",
     onlyPauseCinema: "Cinema Mode: nur in Pause möglich",
@@ -46,6 +48,7 @@ const TEXT = {
     ejectLoaded: "Eject loaded content", events: "events",
     frameBack: "One frame back", frameFwd: "One frame forward",
     seekBack: "{n} s back", seekFwd: "{n} s forward",
+    creditsIn: "Credits in", creditsRunning: "Credits running",
     cinema: "Cinema", mediaplayer: "Mediaplayer",
     modeHint: "Transport mode – switch it with the select entity or a script",
     onlyPauseCinema: "Cinema mode: only while paused",
@@ -69,6 +72,12 @@ const hms = (s) => {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return [h, m, sec].map((v) => String(v).padStart(2, "0")).join(":");
+};
+/** Countdown: m:ss below one hour, h:mm:ss above. */
+const countdown = (s) => {
+  s = Math.max(0, Math.ceil(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${String(m).padStart(2, "0")}:${sec}`;
 };
 const tc = (seconds, fps) => {
   if (seconds == null || !isFinite(seconds)) return "--:--:--:--";
@@ -116,6 +125,9 @@ ha-card { padding:16px; overflow:hidden; }
 .times .tc { color:var(--primary-text-color); font-weight:600; border-radius:4px; padding:0 3px; margin-left:-3px; }
 .times .tc.clickable { cursor:pointer; text-decoration:underline dotted; }
 .times .tc.clickable:hover { background:var(--secondary-background-color); }
+.credits { text-align:center; font-weight:600; min-height:1.35em; margin:-6px 0 10px;
+  font-variant-numeric:tabular-nums; }
+.credits.running { color:var(--warning-color,#ffa600); }
 .list { border:1px solid var(--divider-color,#ccc); border-radius:8px; overflow-y:auto;
   max-height:230px; font-size:0.85em; background:var(--card-background-color); }
 .list .empty { padding:12px; color:var(--secondary-text-color); text-align:center; }
@@ -213,6 +225,7 @@ class DoremiDcp2000Card extends HTMLElement {
     }
     this._config = {
       show_playlist: true, show_frame_buttons: false, show_seek_buttons: false, seek_seconds: 10,
+      show_credits: true,
       ...config,
     };
     const n = Number(this._config.seek_seconds);
@@ -261,6 +274,7 @@ class DoremiDcp2000Card extends HTMLElement {
             <div class="bar" id="splBar"><div class="fill"></div><div class="pct"></div></div>
             <div class="times"><span><span id="splPos"></span> / <span id="splDur"></span></span>
               <span>${t.remaining}: <span id="splRem"></span></span></div>
+            ${this._config.show_credits ? `<div class="credits" id="credits"></div>` : ""}
           </div>
           ${this._config.show_playlist ? `<div class="list" id="list"></div>` : ""}
         </div>
@@ -413,6 +427,23 @@ class DoremiDcp2000Card extends HTMLElement {
     $("splPos").textContent = hms(s.splPos);
     $("splDur").textContent = hms(s.splDur);
     $("splRem").textContent = s.splDur != null && s.splPos != null ? hms(s.splDur - s.splPos) : "--:--:--";
+    this._setCredits(s);
+  }
+
+  /** "Credits in mm:ss" until the next main feature's credits cue, "running" until that clip ends. */
+  _setCredits(s) {
+    const el = this.$("credits");
+    if (!el) return;
+    let text = "", running = false;
+    if (s.splLoaded && s.splPos != null) {
+      const next = (s.a.credits || []).find((c) => s.splPos < c.end);
+      if (next) {
+        running = s.splPos >= next.position;
+        text = running ? this._t.creditsRunning : `${this._t.creditsIn} ${countdown(next.position - s.splPos)}`;
+      }
+    }
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle("running", running);
   }
 
   _setBar(bar, pos, dur) {

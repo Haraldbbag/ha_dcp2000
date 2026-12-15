@@ -10,6 +10,7 @@ Two protocols are implemented, both taken from the Doremi documentation:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 import struct
 import uuid as uuidlib
 
@@ -598,11 +599,16 @@ def parse_spl_xml(xml: str) -> list[dict]:
             duration = int(frames) / fps
         except ValueError:
             duration = 0.0
-        cues = [
-            _text(c, "Action")
-            for c in elements
-            if _local(c.tag) == "AutomationCue" and _text(c, "Action")
-        ]
+        cues: list[str] = []
+        cue_times: list[dict] = []
+        for c in elements:
+            if _local(c.tag) != "AutomationCue" or not _text(c, "Action"):
+                continue
+            action = _text(c, "Action")
+            cues.append(action)
+            at = _cue_seconds(_child(c, "Offset"), fps, duration)
+            if at is not None:
+                cue_times.append({"action": action, "at": round(at, 2)})
         items.append({
             "event_id": _uuid_text(_text(event, "Id")),
             "element_id": _uuid_text(_text(main, "Id")),
@@ -613,9 +619,55 @@ def parse_spl_xml(xml: str) -> list[dict]:
             "start": round(start, 2),
             "duration": round(duration, 2),
             "cues": cues,
+            "cue_times": cue_times,
         })
         start += duration
     return items
+
+
+def _cue_seconds(offset, fps: float, duration: float) -> float | None:
+    """Seconds from the event start at which a cue fires (Offset Kind Start/End, in frames)."""
+    if offset is None or not (offset.text or "").strip():
+        return None
+    try:
+        frames = int(offset.text.strip())
+    except ValueError:
+        return None
+    seconds = frames / fps if fps else 0.0
+    if (offset.get("Kind") or "Start").lower() == "end":
+        return max(0.0, duration - seconds)
+    return seconds
+
+
+CREDITS_MIN_FEATURE = 15 * 60  # main feature: longer than 15 min
+CREDITS_MAX_BEFORE_END = 15 * 60  # credits cue: at most 15 min before the clip ends
+_CREDITS_CUE = re.compile(r"\bdia\b", re.IGNORECASE)
+
+
+def find_credits(items: list[dict]) -> list[dict]:
+    """Where the credits start: a 'Dia' cue near the end of a main feature.
+
+    Main feature = composition longer than 15 min; the cue must name "Dia" and lie at most
+    15 min before the clip end. Several cues in one clip: the latest one. Returns one entry
+    per main feature, position in seconds from the SPL start.
+    """
+    credits: list[dict] = []
+    for item in items:
+        if item.get("kind") != "composition" or item.get("duration", 0) <= CREDITS_MIN_FEATURE:
+            continue
+        dur = item["duration"]
+        hits = [
+            c["at"] for c in item.get("cue_times", [])
+            if _CREDITS_CUE.search(c["action"]) and 0 <= dur - c["at"] <= CREDITS_MAX_BEFORE_END
+        ]
+        if hits:
+            credits.append({
+                "position": round(item["start"] + max(hits), 2),
+                "end": round(item["start"] + dur, 2),
+                "event_id": item.get("event_id"),
+                "title": item.get("title"),
+            })
+    return credits
 
 
 CPL_SPL_NAMESPACE = uuidlib.UUID("5d1c7b8e-1d4a-4c39-9a51-6f2f0d3e2b10")
