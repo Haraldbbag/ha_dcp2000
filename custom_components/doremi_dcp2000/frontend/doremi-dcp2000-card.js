@@ -8,9 +8,9 @@
  *   show_frame_buttons: false  # one frame back / forward
  *   show_seek_buttons: false   # jump back / forward by seek_seconds
  *   seek_seconds: 10
- *   show_credits: true         # "Credits in mm:ss" under the playlist bar
+ *   show_credits: true         # "Main feature in" / "Credits in mm:ss" under the playlist bar
  */
-const CARD_VERSION = "0.11.0";
+const CARD_VERSION = "0.11.1";
 
 const TEXT = {
   de: {
@@ -28,7 +28,7 @@ const TEXT = {
     ejectLoaded: "Geladenes auswerfen", events: "Events",
     frameBack: "Ein Frame zurück", frameFwd: "Ein Frame vor",
     seekBack: "{n} s zurück", seekFwd: "{n} s vor",
-    creditsIn: "Abspann in", creditsRunning: "Abspann läuft",
+    featureIn: "Hauptfilm in", creditsIn: "Abspann in", creditsRunning: "Abspann läuft",
     cinema: "Cinema", mediaplayer: "Mediaplayer",
     modeHint: "Transportmodus – umschaltbar über die Auswahl-Entität bzw. per Skript",
     onlyPauseCinema: "Cinema Mode: nur in Pause möglich",
@@ -48,7 +48,7 @@ const TEXT = {
     ejectLoaded: "Eject loaded content", events: "events",
     frameBack: "One frame back", frameFwd: "One frame forward",
     seekBack: "{n} s back", seekFwd: "{n} s forward",
-    creditsIn: "Credits in", creditsRunning: "Credits running",
+    featureIn: "Main feature in", creditsIn: "Credits in", creditsRunning: "Credits running",
     cinema: "Cinema", mediaplayer: "Mediaplayer",
     modeHint: "Transport mode – switch it with the select entity or a script",
     onlyPauseCinema: "Cinema mode: only while paused",
@@ -73,6 +73,7 @@ const hms = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return [h, m, sec].map((v) => String(v).padStart(2, "0")).join(":");
 };
+const FEATURE_MIN = 15 * 60; // main feature: composition longer than 15 min (as protocol.py)
 /** Countdown: m:ss below one hour, h:mm:ss above. */
 const countdown = (s) => {
   s = Math.max(0, Math.ceil(s));
@@ -430,14 +431,21 @@ class DoremiDcp2000Card extends HTMLElement {
     this._setCredits(s);
   }
 
-  /** "Credits in mm:ss" until the next main feature's credits cue, "running" until that clip ends. */
+  /**
+   * Before the main feature (composition > 15 min): "Main feature in mm:ss".
+   * Once it plays: "Credits in mm:ss" until its credits cue, "running" until that clip ends.
+   */
   _setCredits(s) {
     const el = this.$("credits");
     if (!el) return;
     let text = "", running = false;
     if (s.splLoaded && s.splPos != null) {
+      const feature = s.items.find((i) => i.kind === "composition" && i.duration > FEATURE_MIN
+        && s.splPos < i.start + i.duration);
       const next = (s.a.credits || []).find((c) => s.splPos < c.end);
-      if (next) {
+      if (feature && s.splPos < feature.start) {
+        text = `${this._t.featureIn} ${countdown(feature.start - s.splPos)}`;
+      } else if (next) {
         running = s.splPos >= next.position;
         text = running ? this._t.creditsRunning : `${this._t.creditsIn} ${countdown(next.position - s.splPos)}`;
       }
